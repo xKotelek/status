@@ -21,8 +21,8 @@ sites:
 
 status-website:
   cname: status.kotelek.dev
-  logoUrl: https://quickshop.kotelek.dev/logo.png
   name: quick systems status
+  themeUrl: /quick-theme.css
   introTitle: "**quickshop** and **quickpay** status"
   introMessage: Checked every five minutes. Incidents and their history are listed below.
   navbar:
@@ -32,3 +32,40 @@ status-website:
       href: https://quickshop.kotelek.dev
     - title: quickpay
       href: https://quickpay.kotelek.dev
+  customHeadHtml: |
+    <meta name="theme-color" content="#000000">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800;900&family=Geist+Mono:wght@500;700&display=swap">
+  customFootHtml: |
+    <script>
+      (function () {
+        var symbols = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}]/u;
+        var symbolsAll = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}]/gu;
+        function clean() {
+          var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+          var node;
+          while ((node = walker.nextNode())) {
+            if (symbols.test(node.nodeValue)) {
+              node.nodeValue = node.nodeValue.replace(symbolsAll, "").replace(/^[\s ]+/, "");
+            }
+          }
+        }
+        new MutationObserver(clean).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+        document.addEventListener("DOMContentLoaded", clean);
+      })();
+    </script>
+
+i18n:
+  liveStatus: Live status
+  allSystemsOperational: All systems operational
+  activeIncidents: Active incidents
+  pastIncidents: Past incidents
+  incidentReport: "Incident #$NUMBER report"
+  incidentBack: Back to all incidents
+  incidentViewOnGitHub: View and subscribe on GitHub
+  incidentTitle: Incident $NUMBER details
+  incidentDetails: Incident details
+  scheduledMaintenance: Scheduled maintenance
+  pastScheduledMaintenance: Past scheduled maintenance
+  footer: "© 2024-2026 [xKotelek](https://kotelek.dev)"

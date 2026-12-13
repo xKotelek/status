@@ -22,3 +22,17 @@ sites:
 status-website:
   cname: status.kotelek.dev
   name: quick status
+
+skipPoweredByReadme: true
+skipTopicsUpdate: true
+skipDescriptionUpdate: true
+
+i18n:
+  up: Up
+  degraded: Degraded
+  down: Down
+  allSystemsOperational: All systems operational
+  degradedPerformance: Degraded performance
+  partialOutage: Partial outage
+  completeOutage: Complete outage
+  liveStatus: Live status

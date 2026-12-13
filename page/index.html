@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>quick status</title>
+    <meta name="description" content="Live status of quickshop and quickpay.">
+    <meta name="theme-color" content="#000000">
+    <link rel="icon" href="https://quickshop.kotelek.dev/favicon.ico">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800;900&family=Geist+Mono:wght@500;700&display=swap">
+    <link rel="stylesheet" href="style.css">
+  </head>
+  <body>
+    <div class="glow" aria-hidden="true"></div>
+
+    <header class="nav">
+      <div class="wrap nav-inner">
+        <a class="brand" href="/">
+          <span class="brand-pill">quick</span>
+          <span class="brand-label">status</span>
+        </a>
+        <nav class="nav-links" aria-label="Products">
+          <a href="https://quickshop.kotelek.dev">quickshop</a>
+          <a href="https://quickpay.kotelek.dev">quickpay</a>
+        </nav>
+      </div>
+    </header>
+
+    <main class="wrap">
+      <section class="hero" data-state="loading" id="hero" aria-live="polite">
+        <p class="eyebrow">System status</p>
+        <h1 class="hero-title">
+          <span class="dot" aria-hidden="true"></span>
+          <span id="hero-text">Checking services</span>
+        </h1>
+        <p class="hero-sub" id="hero-sub">Checked every five minutes.</p>
+      </section>
+
+      <section class="groups" id="groups" aria-label="Services"></section>
+
+      <section class="incidents" aria-labelledby="incidents-title">
+        <div class="section-head">
+          <p class="eyebrow">History</p>
+          <h2 id="incidents-title">Incidents</h2>
+        </div>
+        <div class="panel" id="incidents">
+          <p class="muted">Loading incidents</p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="wrap site-footer">
+      <div class="footer">
+        <span>&copy; 2024-2026 <a href="https://kotelek.dev">xKotelek</a></span>
+        <span class="muted" id="updated"></span>
+      </div>
+    </footer>
+
+    <div class="tip" id="tip" role="tooltip" hidden></div>
+    <script src="app.js"></script>
+  </body>
+</html>

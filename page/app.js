@@ -1,0 +1,239 @@
+const REPO = "xKotelek/status";
+const RAW = `https://raw.githubusercontent.com/${REPO}/master`;
+const DAYS = 90;
+
+const GROUPS = [
+  {
+    name: "quickshop",
+    url: "https://quickshop.kotelek.dev",
+    services: [
+      { slug: "quickshop", label: "Storefronts and dashboard" },
+      { slug: "quickshop-api", label: "API" },
+      { slug: "custom-store-domains", label: "Custom store domains" },
+    ],
+  },
+  {
+    name: "quickpay",
+    url: "https://quickpay.kotelek.dev",
+    services: [
+      { slug: "quickpay", label: "Checkout and dashboard" },
+      { slug: "quickpay-api", label: "API" },
+    ],
+  },
+];
+
+const STATE_TEXT = { up: "Operational", degraded: "Degraded", down: "Outage" };
+const dayKey = (date) => date.toISOString().slice(0, 10);
+const el = (tag, cls, text) => {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text != null) node.textContent = text;
+  return node;
+};
+
+async function getJson(url) {
+  const res = await fetch(`${url}${url.includes("?") ? "&" : "?"}t=${Date.now()}`, { cache: "no-store" });
+  if (!res.ok) throw new Error(`${res.status} ${url}`);
+  return res.json();
+}
+
+async function getHistory(slug) {
+  try {
+    const res = await fetch(`${RAW}/history/${slug}.yml?t=${Date.now()}`, { cache: "no-store" });
+    const text = await res.text();
+    const pick = (key) => (text.match(new RegExp(`^${key}: (.+)$`, "m")) || [])[1];
+    return { lastUpdated: pick("lastUpdated"), startTime: pick("startTime") };
+  } catch {
+    return {};
+  }
+}
+
+function dayState(minutes) {
+  if (minutes == null) return "up";
+  if (minutes >= 30) return "down";
+  if (minutes > 0) return "degraded";
+  return "up";
+}
+
+function formatDay(date) {
+  return date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+}
+
+function relative(iso) {
+  if (!iso) return "";
+  const minutes = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  if (minutes < 1) return "just now";
+  if (minutes === 1) return "1 minute ago";
+  if (minutes < 60) return `${minutes} minutes ago`;
+  const hours = Math.round(minutes / 60);
+  return hours === 1 ? "1 hour ago" : `${hours} hours ago`;
+}
+
+function renderBars(site, history) {
+  const bars = el("div", "bars");
+  const start = history.startTime ? new Date(dayKey(new Date(history.startTime))) : null;
+  const today = new Date(dayKey(new Date()));
+  for (let i = DAYS - 1; i >= 0; i -= 1) {
+    const day = new Date(today);
+    day.setUTCDate(day.getUTCDate() - i);
+    const key = dayKey(day);
+    const tracked = !start || day >= start;
+    const minutes = site.dailyMinutesDown ? site.dailyMinutesDown[key] : undefined;
+    const state = tracked ? dayState(minutes) : "empty";
+    const bar = el("div", `bar ${state === "empty" ? "" : state}`.trim());
+    bar.tabIndex = 0;
+    const detail = !tracked ? "Not monitored yet" : minutes ? `${minutes} min of downtime` : "No downtime";
+    bar.dataset.tip = `${formatDay(day)}|${detail}`;
+    bar.setAttribute("aria-label", `${formatDay(day)}: ${detail}`);
+    bars.append(bar);
+  }
+  return bars;
+}
+
+function renderService(service, site, history) {
+  const wrap = el("div", "service");
+  const head = el("div", "service-head");
+  const name = el("div", "service-name");
+  const state = site ? site.status : "unknown";
+  name.append(el("span", `dot ${state}`), el("span", null, service.label));
+  head.append(name);
+  if (state === "up") name.append(el("span", "sr-only", ` ${STATE_TEXT.up}`));
+  else head.append(el("span", `pill ${state}`, STATE_TEXT[state] || "Unknown"));
+  wrap.append(head);
+
+  if (!site) {
+    wrap.append(el("p", "muted", "No data yet."));
+    return wrap;
+  }
+
+  wrap.append(renderBars(site, history));
+  const legend = el("div", "bars-legend");
+  const left = el("span");
+  left.append(el("span", "full", `${DAYS} days ago`), el("span", "short", "45 days ago"));
+  legend.append(left, el("span", null, "Today"));
+  wrap.append(legend);
+
+  const stats = el("div", "stats");
+  const stat = (label, value) => {
+    const item = el("span", null, `${label} `);
+    item.append(el("b", null, value));
+    return item;
+  };
+  stats.append(stat("Uptime 30d", site.uptimeMonth || site.uptime), stat("Response", `${site.timeWeek || site.time} ms`));
+  wrap.append(stats);
+  return wrap;
+}
+
+function renderHero(sites, lastUpdated) {
+  const hero = document.getElementById("hero");
+  const tracked = GROUPS.flatMap((g) => g.services).map((s) => sites[s.slug]).filter(Boolean);
+  const down = tracked.filter((s) => s.status === "down").length;
+  const degraded = tracked.filter((s) => s.status === "degraded").length;
+  let state = "up";
+  let text = "All systems operational";
+  if (down === tracked.length && down > 0) {
+    state = "down";
+    text = "Major outage";
+  } else if (down > 0) {
+    state = "down";
+    text = "Partial outage";
+  } else if (degraded > 0) {
+    state = "degraded";
+    text = "Degraded performance";
+  }
+  hero.dataset.state = state;
+  document.getElementById("hero-text").textContent = text;
+  document.getElementById("hero-sub").textContent = lastUpdated
+    ? `Last checked ${relative(lastUpdated)}. Checked every five minutes.`
+    : "Checked every five minutes.";
+}
+
+async function renderIncidents(sites) {
+  const box = document.getElementById("incidents");
+  try {
+    const issues = await getJson(`https://api.github.com/repos/${REPO}/issues?state=all&per_page=30`);
+    const incidents = issues.filter((issue) => !issue.pull_request).slice(0, 10);
+    box.replaceChildren();
+    if (!incidents.length) {
+      box.append(el("p", "muted", "No incidents so far."));
+      return;
+    }
+    const names = Object.fromEntries(GROUPS.flatMap((g) => g.services.map((s) => [s.slug, `${g.name}: ${s.label}`])));
+    for (const issue of incidents) {
+      const row = el("div", "incident");
+      const main = el("div");
+      const title = el("a", "incident-title");
+      title.href = issue.html_url;
+      const open = issue.state === "open";
+      title.append(el("span", `dot ${open ? "down" : "up"}`), el("span", null, issue.title.replace(/^[^\w]+/u, "")));
+      const label = (issue.labels || []).map((l) => names[l.name]).find(Boolean);
+      const opened = new Date(issue.created_at);
+      let meta = `${label ? `${label}. ` : ""}Started ${formatDay(opened)}, ${opened.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
+      if (!open && issue.closed_at) {
+        const minutes = Math.max(1, Math.round((new Date(issue.closed_at) - opened) / 60000));
+        meta += `. Resolved in ${minutes} min`;
+      }
+      main.append(title, el("div", "incident-meta", meta));
+      row.append(main, el("span", `pill ${open ? "down" : "up"}`, open ? "Ongoing" : "Resolved"));
+      box.append(row);
+    }
+  } catch {
+    box.replaceChildren(el("p", "muted", "Incident history is unavailable right now."));
+  }
+}
+
+async function render() {
+  const summary = await getJson(`${RAW}/history/summary.json`);
+  const sites = Object.fromEntries(summary.map((s) => [s.slug, s]));
+  const slugs = GROUPS.flatMap((g) => g.services.map((s) => s.slug));
+  const histories = Object.fromEntries(await Promise.all(slugs.map(async (slug) => [slug, await getHistory(slug)])));
+  const lastUpdated = Object.values(histories).map((h) => h.lastUpdated).filter(Boolean).sort().pop();
+
+  renderHero(sites, lastUpdated);
+
+  const groups = document.getElementById("groups");
+  groups.replaceChildren(
+    ...GROUPS.map((group) => {
+      const panel = el("article", "panel group");
+      const head = el("div", "group-head");
+      const name = el("h2", "group-name");
+      const link = el("a", null, group.name);
+      link.href = group.url;
+      name.append(link);
+      const states = group.services.map((s) => sites[s.slug]?.status);
+      const state = states.includes("down") ? "down" : states.includes("degraded") ? "degraded" : "up";
+      head.append(name, el("span", `pill ${state}`, STATE_TEXT[state]));
+      panel.append(head, ...group.services.map((s) => renderService(s, sites[s.slug], histories[s.slug] || {})));
+      return panel;
+    })
+  );
+
+  document.getElementById("updated").textContent = lastUpdated ? `Updated ${relative(lastUpdated)}` : "";
+  renderIncidents(sites);
+}
+
+function setupTips() {
+  const tip = document.getElementById("tip");
+  const show = (target) => {
+    const [day, detail] = target.dataset.tip.split("|");
+    tip.replaceChildren(el("b", null, day), document.createTextNode(detail));
+    tip.hidden = false;
+    const rect = target.getBoundingClientRect();
+    const left = Math.min(window.innerWidth - tip.offsetWidth - 8, Math.max(8, rect.left + rect.width / 2 - tip.offsetWidth / 2));
+    tip.style.left = `${left}px`;
+    tip.style.top = `${Math.max(8, rect.top - tip.offsetHeight - 10)}px`;
+  };
+  const hide = () => {
+    tip.hidden = true;
+  };
+  document.addEventListener("pointerover", (e) => (e.target.dataset?.tip ? show(e.target) : hide()));
+  document.addEventListener("focusin", (e) => (e.target.dataset?.tip ? show(e.target) : hide()));
+  document.addEventListener("scroll", hide, { passive: true });
+}
+
+setupTips();
+render().catch(() => {
+  document.getElementById("hero-text").textContent = "Status is unavailable right now";
+  document.getElementById("hero-sub").textContent = "Try again in a moment.";
+});
+setInterval(() => render().catch(() => {}), 60000);

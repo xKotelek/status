@@ -48,6 +48,15 @@ async function getHistory(slug) {
   }
 }
 
+async function lastCheck() {
+  try {
+    const data = await getJson(`https://api.github.com/repos/${REPO}/actions/workflows/uptime.yml/runs?status=success&per_page=1`);
+    return data.workflow_runs?.[0]?.updated_at;
+  } catch {
+    return undefined;
+  }
+}
+
 function dayState(minutes) {
   if (minutes == null) return "up";
   if (minutes >= 30) return "down";
@@ -144,8 +153,8 @@ function renderHero(sites, lastUpdated) {
   hero.dataset.state = state;
   document.getElementById("hero-text").textContent = text;
   document.getElementById("hero-sub").textContent = lastUpdated
-    ? `Last checked ${relative(lastUpdated)}. Checked every five minutes.`
-    : "Checked every five minutes.";
+    ? `Last checked ${relative(lastUpdated)}.`
+    : "";
 }
 
 async function renderIncidents(sites) {
@@ -187,7 +196,11 @@ async function render() {
   const sites = Object.fromEntries(summary.map((s) => [s.slug, s]));
   const slugs = GROUPS.flatMap((g) => g.services.map((s) => s.slug));
   const histories = Object.fromEntries(await Promise.all(slugs.map(async (slug) => [slug, await getHistory(slug)])));
-  const lastUpdated = Object.values(histories).map((h) => h.lastUpdated).filter(Boolean).sort().pop();
+  const checked = await lastCheck();
+  const lastUpdated = [checked, ...Object.values(histories).map((h) => h.lastUpdated)]
+    .filter(Boolean)
+    .sort((a, b) => new Date(a) - new Date(b))
+    .pop();
 
   renderHero(sites, lastUpdated);
 

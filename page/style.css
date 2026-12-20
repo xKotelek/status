@@ -533,3 +533,17 @@ main {
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+
+/* The live check from the visitor's browser, under each service name. */
+.live {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  color: var(--muted, rgba(255, 255, 255, 0.55));
+}
+.live .dot {
+  width: 6px;
+  height: 6px;
+}

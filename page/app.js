@@ -7,17 +7,17 @@ const GROUPS = [
     name: "quickshop",
     url: "https://quickshop.kotelek.dev",
     services: [
-      { slug: "quickshop", label: "Storefronts and dashboard" },
-      { slug: "quickshop-api", label: "API" },
-      { slug: "custom-store-domains", label: "Custom store domains" },
+      { slug: "quickshop", label: "Storefronts and dashboard", live: "https://quickshop.kotelek.dev/" },
+      { slug: "quickshop-api", label: "API", live: "https://quickshop.kotelek.dev/api/health", health: true },
+      { slug: "custom-store-domains", label: "Custom store domains", live: "https://domains.quickshop.kotelek.dev/healthz" },
     ],
   },
   {
     name: "quickpay",
     url: "https://quickpay.kotelek.dev",
     services: [
-      { slug: "quickpay", label: "Checkout and dashboard" },
-      { slug: "quickpay-api", label: "API" },
+      { slug: "quickpay", label: "Checkout and dashboard", live: "https://quickpay.kotelek.dev/" },
+      { slug: "quickpay-api", label: "API", live: "https://quickpay.kotelek.dev/api/health", health: true },
     ],
   },
 ];
@@ -54,6 +54,43 @@ async function lastCheck() {
     return data.workflow_runs?.[0]?.updated_at;
   } catch {
     return undefined;
+  }
+}
+
+// A check from the visitor's browser, between the scheduled runs. Health endpoints answer
+// with CORS and report their database; the other addresses only show they are reachable.
+const LIVE_TIMEOUT_MS = 8000;
+const SLOW_MS = 3000;
+
+async function timed(url, init) {
+  const started = performance.now();
+  const response = await fetch(`${url}${url.includes("?") ? "&" : "?"}t=${Date.now()}`, {
+    cache: "no-store",
+    signal: AbortSignal.timeout(LIVE_TIMEOUT_MS),
+    ...init,
+  });
+  return { response, ms: Math.round(performance.now() - started) };
+}
+
+async function liveCheck(service) {
+  if (!service.live) return null;
+  try {
+    if (service.health) {
+      try {
+        const { response, ms } = await timed(service.live);
+        const body = await response.json().catch(() => ({}));
+        if (response.ok && body.status === "ok") return { state: ms > SLOW_MS ? "degraded" : "up", ms, text: "API and database answer" };
+        return { state: "degraded", ms, text: "The API answers but reports a problem" };
+      } catch (error) {
+        if (error?.name === "TimeoutError") throw error;
+        // No CORS answer (an older deployment): fall back to reachability.
+      }
+    }
+    const { ms } = await timed(service.live, { method: "HEAD", mode: "no-cors" });
+    return { state: ms > SLOW_MS ? "degraded" : "up", ms, text: "Reachable" };
+  } catch {
+    // The visitor's own connection can fail too, so this never claims an outage by itself.
+    return { state: "degraded", ms: null, text: "Not reachable from your browser" };
   }
 }
 
@@ -99,7 +136,7 @@ function renderBars(site, history) {
   return bars;
 }
 
-function renderService(service, site, history) {
+function renderService(service, site, history, live) {
   const wrap = el("div", "service");
   const head = el("div", "service-head");
   const name = el("div", "service-name");
@@ -109,6 +146,11 @@ function renderService(service, site, history) {
   if (state === "up") name.append(el("span", "sr-only", ` ${STATE_TEXT.up}`));
   else head.append(el("span", `pill ${state}`, STATE_TEXT[state] || "Unknown"));
   wrap.append(head);
+  if (live) {
+    const line = el("p", `live ${live.state}`);
+    line.append(el("span", `dot ${live.state}`), el("span", null, `Live from your browser: ${live.text}${live.ms != null ? `, ${live.ms} ms` : ""}`));
+    wrap.append(line);
+  }
 
   if (!site) {
     wrap.append(el("p", "muted", "No data yet."));
@@ -133,11 +175,12 @@ function renderService(service, site, history) {
   return wrap;
 }
 
-function renderHero(sites, lastUpdated) {
+function renderHero(sites, lastUpdated, lives) {
   const hero = document.getElementById("hero");
   const tracked = GROUPS.flatMap((g) => g.services).map((s) => sites[s.slug]).filter(Boolean);
   const down = tracked.filter((s) => s.status === "down").length;
-  const degraded = tracked.filter((s) => s.status === "degraded").length;
+  const unreachable = Object.values(lives).filter((live) => live && live.state !== "up").length;
+  const degraded = tracked.filter((s) => s.status === "degraded").length + unreachable;
   let state = "up";
   let text = "All systems operational";
   if (down === tracked.length && down > 0) {
@@ -152,9 +195,11 @@ function renderHero(sites, lastUpdated) {
   }
   hero.dataset.state = state;
   document.getElementById("hero-text").textContent = text;
-  document.getElementById("hero-sub").textContent = lastUpdated
-    ? `Last checked ${relative(lastUpdated)}.`
-    : "";
+  const checkedLive = Object.values(lives).some(Boolean);
+  const parts = [];
+  if (checkedLive) parts.push("Checked live from your browser just now.");
+  if (lastUpdated) parts.push(`Full scheduled check ${relative(lastUpdated)}.`);
+  document.getElementById("hero-sub").textContent = parts.join(" ");
 }
 
 async function renderIncidents(sites) {
@@ -196,13 +241,15 @@ async function render() {
   const sites = Object.fromEntries(summary.map((s) => [s.slug, s]));
   const slugs = GROUPS.flatMap((g) => g.services.map((s) => s.slug));
   const histories = Object.fromEntries(await Promise.all(slugs.map(async (slug) => [slug, await getHistory(slug)])));
-  const checked = await lastCheck();
+  const services = GROUPS.flatMap((g) => g.services);
+  const [checked, liveResults] = await Promise.all([lastCheck(), Promise.all(services.map(liveCheck))]);
+  const lives = Object.fromEntries(services.map((s, i) => [s.slug, liveResults[i]]));
   const lastUpdated = [checked, ...Object.values(histories).map((h) => h.lastUpdated)]
     .filter(Boolean)
     .sort((a, b) => new Date(a) - new Date(b))
     .pop();
 
-  renderHero(sites, lastUpdated);
+  renderHero(sites, lastUpdated, lives);
 
   const groups = document.getElementById("groups");
   groups.replaceChildren(
@@ -216,12 +263,12 @@ async function render() {
       const states = group.services.map((s) => sites[s.slug]?.status);
       const state = states.includes("down") ? "down" : states.includes("degraded") ? "degraded" : "up";
       head.append(name, el("span", `pill ${state}`, STATE_TEXT[state]));
-      panel.append(head, ...group.services.map((s) => renderService(s, sites[s.slug], histories[s.slug] || {})));
+      panel.append(head, ...group.services.map((s) => renderService(s, sites[s.slug], histories[s.slug] || {}, lives[s.slug])));
       return panel;
     })
   );
 
-  document.getElementById("updated").textContent = lastUpdated ? `Updated ${relative(lastUpdated)}` : "";
+  document.getElementById("updated").textContent = lastUpdated ? `History from the scheduled check ${relative(lastUpdated)}` : "";
   renderIncidents(sites);
 }
 

@@ -48,13 +48,40 @@ async function getHistory(slug) {
   }
 }
 
+// The GitHub API allows 60 unauthenticated requests an hour per address, so a visitor behind a busy
+// network can be refused. The last answer is kept in the browser and used when that happens.
+const LAST_CHECK_KEY = "status:last-check";
+
 async function lastCheck() {
   try {
     const data = await getJson(`https://api.github.com/repos/${REPO}/actions/workflows/uptime.yml/runs?status=success&per_page=1`);
-    return data.workflow_runs?.[0]?.updated_at;
+    const at = data.workflow_runs?.[0]?.updated_at;
+    if (at) {
+      try {
+        localStorage.setItem(LAST_CHECK_KEY, at);
+      } catch {}
+    }
+    return at;
   } catch {
-    return undefined;
+    try {
+      return localStorage.getItem(LAST_CHECK_KEY) || undefined;
+    } catch {
+      return undefined;
+    }
   }
+}
+
+// Upptime writes a history file only when a status changes, so without the run time the newest
+// file says when something last changed, not when the last check ran.
+function scheduleLine(checked, changed) {
+  const latestChange = changed.filter(Boolean).sort((a, b) => new Date(a) - new Date(b)).pop();
+  if (checked && (!latestChange || new Date(checked) >= new Date(latestChange))) {
+    return { hero: `Full scheduled check ${relative(checked)}.`, footer: `History from the scheduled check ${relative(checked)}` };
+  }
+  if (latestChange) {
+    return { hero: `Last status change recorded ${relative(latestChange)}.`, footer: `History updated ${relative(latestChange)}` };
+  }
+  return { hero: "", footer: "" };
 }
 
 // A check from the visitor's browser, between the scheduled runs. Health endpoints answer
@@ -175,7 +202,7 @@ function renderService(service, site, history, live) {
   return wrap;
 }
 
-function renderHero(sites, lastUpdated, lives) {
+function renderHero(sites, schedule, lives) {
   const hero = document.getElementById("hero");
   const tracked = GROUPS.flatMap((g) => g.services).map((s) => sites[s.slug]).filter(Boolean);
   const down = tracked.filter((s) => s.status === "down").length;
@@ -198,7 +225,7 @@ function renderHero(sites, lastUpdated, lives) {
   const checkedLive = Object.values(lives).some(Boolean);
   const parts = [];
   if (checkedLive) parts.push("Checked live from your browser just now.");
-  if (lastUpdated) parts.push(`Full scheduled check ${relative(lastUpdated)}.`);
+  if (schedule.hero) parts.push(schedule.hero);
   document.getElementById("hero-sub").textContent = parts.join(" ");
 }
 
@@ -244,12 +271,9 @@ async function render() {
   const services = GROUPS.flatMap((g) => g.services);
   const [checked, liveResults] = await Promise.all([lastCheck(), Promise.all(services.map(liveCheck))]);
   const lives = Object.fromEntries(services.map((s, i) => [s.slug, liveResults[i]]));
-  const lastUpdated = [checked, ...Object.values(histories).map((h) => h.lastUpdated)]
-    .filter(Boolean)
-    .sort((a, b) => new Date(a) - new Date(b))
-    .pop();
+  const schedule = scheduleLine(checked, Object.values(histories).map((h) => h.lastUpdated));
 
-  renderHero(sites, lastUpdated, lives);
+  renderHero(sites, schedule, lives);
 
   const groups = document.getElementById("groups");
   groups.replaceChildren(
@@ -268,7 +292,7 @@ async function render() {
     })
   );
 
-  document.getElementById("updated").textContent = lastUpdated ? `History from the scheduled check ${relative(lastUpdated)}` : "";
+  document.getElementById("updated").textContent = schedule.footer;
   renderIncidents(sites);
 }
 

@@ -48,23 +48,45 @@ async function getHistory(slug) {
   }
 }
 
-// The GitHub API allows 60 unauthenticated requests an hour per address, so a visitor behind a busy
-// network can be refused. The last answer is kept in the browser and used when that happens.
-const LAST_CHECK_KEY = "status:last-check";
+// The GitHub API allows 60 unauthenticated requests an hour per address. The page refreshes every
+// minute, so asking GitHub on every refresh used up that allowance within half an hour, after which
+// the page fell back to the time of the last status change. Answers are kept in the browser and asked
+// for again only every few minutes (GitHub's data changes only when a scheduled run finishes), and the
+// last answer is used whenever GitHub refuses.
+const GITHUB_MAX_AGE_MS = 10 * 60 * 1000;
+
+function readCache(key) {
+  try {
+    const cached = JSON.parse(localStorage.getItem(key) || "null");
+    return cached && "data" in cached ? cached : null;
+  } catch {
+    return null;
+  }
+}
+
+async function githubJson(url, key) {
+  const cached = readCache(key);
+  if (cached && Date.now() - cached.at < GITHUB_MAX_AGE_MS) return cached.data;
+  try {
+    const data = await getJson(url);
+    try {
+      localStorage.setItem(key, JSON.stringify({ at: Date.now(), data }));
+    } catch {}
+    return data;
+  } catch (error) {
+    if (cached) return cached.data;
+    throw error;
+  }
+}
 
 async function lastCheck() {
   try {
-    const data = await getJson(`https://api.github.com/repos/${REPO}/actions/workflows/uptime.yml/runs?status=success&per_page=1`);
-    const at = data.workflow_runs?.[0]?.updated_at;
-    if (at) {
-      try {
-        localStorage.setItem(LAST_CHECK_KEY, at);
-      } catch {}
-    }
-    return at;
+    const data = await githubJson(`https://api.github.com/repos/${REPO}/actions/workflows/uptime.yml/runs?status=success&per_page=1`, "status:runs");
+    return data.workflow_runs?.[0]?.updated_at;
   } catch {
     try {
-      return localStorage.getItem(LAST_CHECK_KEY) || undefined;
+      // Written by earlier versions of this page.
+      return localStorage.getItem("status:last-check") || undefined;
     } catch {
       return undefined;
     }
@@ -232,7 +254,7 @@ function renderHero(sites, schedule, lives) {
 async function renderIncidents(sites) {
   const box = document.getElementById("incidents");
   try {
-    const issues = await getJson(`https://api.github.com/repos/${REPO}/issues?state=all&per_page=30`);
+    const issues = await githubJson(`https://api.github.com/repos/${REPO}/issues?state=all&per_page=30`, "status:issues");
     const incidents = issues.filter((issue) => !issue.pull_request).slice(0, 10);
     box.replaceChildren();
     if (!incidents.length) {
@@ -292,7 +314,12 @@ async function render() {
     })
   );
 
-  document.getElementById("updated").textContent = schedule.footer;
+  // The live check runs on every refresh, so its time is always current; the history comes from the
+  // scheduled checks, which GitHub runs a few times a day.
+  const liveAt = Object.values(lives).some(Boolean)
+    ? `Live check at ${new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}. `
+    : "";
+  document.getElementById("updated").textContent = `${liveAt}${schedule.footer}`.trim();
   renderIncidents(sites);
 }
 

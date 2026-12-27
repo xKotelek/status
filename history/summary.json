@@ -22,18 +22,20 @@
     "url": "https://quickshop.kotelek.dev/api/health",
     "icon": "https://icons.duckduckgo.com/ip3/quickshop.kotelek.dev.ico",
     "slug": "quickshop-api",
-    "status": "up",
+    "status": "down",
     "uptime": "100.00%",
-    "uptimeDay": "100.00%",
+    "uptimeDay": "99.99%",
     "uptimeWeek": "100.00%",
     "uptimeMonth": "100.00%",
     "uptimeYear": "100.00%",
-    "time": 920,
-    "timeDay": 1032,
-    "timeWeek": 595,
-    "timeMonth": 920,
-    "timeYear": 920,
-    "dailyMinutesDown": {}
+    "time": 895,
+    "timeDay": 738,
+    "timeWeek": 576,
+    "timeMonth": 895,
+    "timeYear": 895,
+    "dailyMinutesDown": {
+      "2026-12-27": 0
+    }
   },
   {
     "name": "quickpay",
